@@ -1,0 +1,670 @@
+
+🧠 High-Level Design (HLD) — Relife Agent Core
+
+
+⸻
+
+🧱 1. System Overview
+
+Your module will expose one main entry point:
+
+run_agent(user_input: str) -> AgentResponse
+
+Internally:
+
+User Input
+   ↓
+Planner (LLM)
+   ↓
+Task Graph
+   ↓
+Risk Classifier
+   ↓
+HITL Controller
+   ↓
+Execution Engine
+   ↓
+Tool Layer (MCP)
+   ↓
+Memory Update
+   ↓
+Response
+
+
+⸻
+
+🧩 2. Core Components
+
+🧠 1. Planner (LLM Brain)
+
+Responsibility:
+	•	Convert natural language → structured tasks
+
+Input:
+
+"Email John and save notes"
+
+Output:
+
+{
+  "tasks": [
+    {"tool": "gmail.send_email", "args": {...}},
+    {"tool": "notes.create", "args": {...}}
+  ]
+}
+
+👉 This is the “decision engine”
+
+⸻
+
+🔍 2. Risk Classifier
+
+Responsibility:
+	•	Assign risk level to each task
+
+HIGH → email, delete, external actions  
+MEDIUM → calendar  
+LOW → notes, local actions
+
+
+⸻
+
+🧑‍💻 3. HITL Controller (Your key addition)
+
+Responsibility:
+	•	Pause execution
+	•	Request approval/edit/reject
+
+Output:
+
+{
+  "status": "needs_approval",
+  "tasks": [...]
+}
+
+👉 This makes your agent safe and interactive
+
+⸻
+
+🔀 4. Tool Router
+
+Responsibility:
+	•	Map task → correct MCP tool
+
+"gmail.send_email" → gmail_tool
+
+
+⸻
+
+⚡ 5. Execution Engine
+
+Responsibility:
+	•	Execute approved tasks
+	•	Handle failures
+	•	Retry if needed
+
+⸻
+
+🧠 6. Memory Manager
+
+Split into:
+
+Short-term
+	•	Current conversation
+
+Long-term
+	•	Preferences
+	•	Contacts (John → email)
+
+⸻
+
+🔌 7. Tool Layer (MCP abstraction)
+
+Each tool is a simple interface:
+
+class Tool:
+    def execute(self, args: dict) -> dict:
+        pass
+
+Examples:
+	•	Gmail Tool
+	•	Notes Tool
+	•	Calendar Tool
+	•	Spotify Tool
+
+⸻
+
+🏗️ 3. Clean Module Architecture
+
+Here’s how your folder should look:
+
+relife-agent/
+│
+├── agent/
+│   ├── core.py          ← main entry point
+│   ├── planner.py
+│   ├── executor.py
+│   ├── router.py
+│   ├── memory.py
+│   ├── risk.py
+│   ├── hitl.py
+│
+├── tools/
+│   ├── base.py
+│   ├── gmail.py
+│   ├── notes.py
+│   ├── calendar.py
+│   ├── spotify.py
+│
+├── schemas/
+│   ├── task.py
+│   ├── response.py
+│
+├── config/
+│   ├── settings.py
+│
+└── main.py (optional test runner)
+
+
+⸻
+
+🔁 4. Execution Flow (Detailed)
+
+Step 1 — User Input
+
+run_agent("Send email to John")
+
+
+⸻
+
+Step 2 — Planner
+
+Creates structured plan
+
+⸻
+
+Step 3 — Risk Classification
+
+[
+  {"tool": "gmail.send_email", "risk": "HIGH"}
+]
+
+
+⸻
+
+Step 4 — HITL Decision
+
+If HIGH:
+
+{
+  "status": "needs_approval",
+  "tasks": [...]
+}
+
+👉 Returned to parent system (your other module)
+
+⸻
+
+Step 5 — After Approval
+
+Parent system calls:
+
+run_agent_with_approval(approved_tasks)
+
+
+⸻
+
+Step 6 — Execution
+
+Tools are executed
+
+⸻
+
+Step 7 — Memory Update
+
+Store:
+	•	Task
+	•	Outcome
+	•	User edits
+
+⸻
+
+Step 8 — Final Response
+
+{
+  "status": "completed",
+  "results": [...]
+}
+
+
+⸻
+
+🔌 5. Interface Design (VERY IMPORTANT)
+
+You want clean integration.
+
+⸻
+
+Main API of your module
+
+class Agent:
+
+    def run(self, user_input: str):
+        ...
+
+    def approve(self, approved_tasks: list):
+        ...
+
+
+⸻
+
+Example Usage
+
+agent = Agent()
+
+response = agent.run("Email John meeting summary")
+
+if response["status"] == "needs_approval":
+    # show UI
+    user_approved = get_user_input()
+
+    final = agent.approve(user_approved)
+
+
+⸻
+
+🧠 6. HITL States
+
+You should support:
+
+PENDING_APPROVAL
+APPROVED
+EDITED
+REJECTED
+
+
+HOW TOOLS WILL WORK
+Good—now we’re getting into the part that actually makes the agent useful, not just intelligent.
+
+I’ll extend your HLD with practical implementation methods for each tool (what APIs, how they connect, auth, and tradeoffs), and then design a reminder system that works reliably in the background.
+
+⸻
+
+🔌 1. Tool Layer — How Each Capability Actually Works
+
+Think of each tool as a thin adapter over real-world APIs. Your agent never directly talks to Google/Spotify—it talks to your tool classes.
+
+⸻
+
+📅 1. Calendar Tool (Google Calendar)
+
+Use:
+	•	Google Calendar API
+	•	Auth via Google OAuth 2.0
+
+⸻
+
+🔧 Methods to Implement
+
+class CalendarTool:
+
+    def create_event(self, title, time, duration):
+        ...
+
+    def list_events(self, date_range):
+        ...
+
+    def update_event(self, event_id, updates):
+        ...
+
+    def delete_event(self, event_id):
+        ...
+
+
+⸻
+
+⚙️ How It Works
+	1.	User logs in via Google OAuth
+	2.	You store:
+
+access_token
+refresh_token
+
+	3.	Use Google Calendar API:
+
+POST https://www.googleapis.com/calendar/v3/calendars/primary/events
+
+
+⸻
+
+🔥 Shortcut Option (Faster MVP)
+
+Instead of raw API:
+	•	Use google-api-python-client
+
+⸻
+
+📧 2. Gmail Tool
+
+Use:
+	•	Gmail API
+
+⸻
+
+🔧 Methods
+
+class GmailTool:
+
+    def send_email(self, to, subject, body):
+        ...
+
+    def draft_email(self, to, subject, body):
+        ...
+
+    def list_emails(self, query):
+        ...
+
+
+⸻
+
+⚙️ How It Works
+	•	Same OAuth as Calendar (Google scope reuse)
+	•	Send via:
+
+POST https://gmail.googleapis.com/gmail/v1/users/me/messages/send
+
+
+⸻
+
+⚠️ Important
+
+Always use HITL before:
+
+send_email()
+
+
+⸻
+
+📝 3. Notes Tool
+
+You have 3 options:
+
+⸻
+
+Option A — Local DB (Best for control)
+	•	SQLite / Postgres
+
+class NotesTool:
+    def create_note(self, title, content):
+        ...
+
+    def search_notes(self, query):
+        ...
+
+
+⸻
+
+Option B — Notion Integration
+
+Use:
+	•	Notion API
+
+⸻
+
+Option C — Hybrid (Best long-term)
+	•	Store locally
+	•	Sync to Notion
+
+⸻
+
+🔍 4. Web Search Tool
+
+Use:
+	•	SerpAPI
+or
+	•	Tavily API
+
+⸻
+
+Methods
+
+class SearchTool:
+
+    def search(self, query):
+        ...
+
+    def open_link(self, url):
+        ...
+
+
+⸻
+
+⸻
+
+▶️ 5. YouTube Tool
+
+Use:
+	•	YouTube Data API
+
+⸻
+
+Methods
+
+class YouTubeTool:
+
+    def search_video(self, query):
+        ...
+
+    def open_video(self, video_id):
+        ...
+
+👉 “Open video” is usually:
+	•	Return URL to frontend
+	•	Frontend plays it
+
+⸻
+
+⸻
+
+🎵 6. Spotify Tool
+
+Use:
+	•	Spotify Web API
+
+⸻
+
+Methods
+
+class SpotifyTool:
+
+    def play_song(self, query):
+        ...
+
+    def pause(self):
+        ...
+
+    def get_current_track(self):
+        ...
+
+
+⸻
+
+⚠️ Limitation
+
+Spotify playback requires:
+	•	Active device
+	•	User login
+
+⸻
+
+🔐 2. Authentication Strategy (Unify This!)
+
+Don’t build separate auth systems.
+
+⸻
+
+Use One OAuth Flow for Google:
+
+Scopes:
+
+calendar
+gmail
+
+
+⸻
+
+Store Tokens
+
+user_id
+access_token
+refresh_token
+expiry
+
+Use:
+	•	Redis (fast)
+	•	or DB (persistent)
+
+⸻
+
+🔁 3. Tool Execution Pattern
+
+Every tool should follow:
+
+class BaseTool:
+
+    def execute(self, action: str, args: dict):
+        method = getattr(self, action)
+        return method(**args)
+
+
+⸻
+
+⏰ 4. Reminder System (This is critical)
+
+Now let’s design your event reminder system properly.
+
+⸻
+
+🧠 Goal
+
+“Remind me 10 minutes before my meeting”
+
+⸻
+
+🏗️ Architecture
+
+Calendar Event Created
+        ↓
+Reminder Scheduler
+        ↓
+Background Worker
+        ↓
+Trigger Notification
+        ↓
+Frontend / System Alert
+
+
+⸻
+
+🔧 Implementation Options
+
+Option A — Simple (Best to start)
+
+Use:
+	•	Python scheduler (APScheduler)
+
+⸻
+
+Option B — Scalable (Production)
+
+Use:
+	•	Redis + Celery
+
+⸻
+
+🧩 Reminder Manager
+
+class ReminderManager:
+
+    def schedule_reminder(self, event_time, offset_minutes):
+        ...
+
+    def trigger_reminder(self, event_id):
+        ...
+
+
+⸻
+
+⚙️ How It Works
+
+When event created:
+
+reminder_time = event_time - timedelta(minutes=10)
+
+Store:
+
+event_id
+reminder_time
+message
+
+
+⸻
+
+⏳ Background Worker
+
+Runs every few seconds:
+
+check upcoming reminders
+if now >= reminder_time:
+    trigger
+
+
+⸻
+
+🔔 Notification Options
+
+If CLI:
+
+print("Meeting in 10 minutes!")
+
+
+⸻
+
+If App:
+	•	Push to frontend
+	•	WebSocket / polling
+
+⸻
+
+If advanced:
+	•	Email reminder
+	•	WhatsApp / Telegram bot
+
+⸻
+
+🧠 5. Smart Reminder Enhancement
+
+Later you can:
+	•	Auto-suggest reminders
+	•	Adjust based on behavior
+	•	Learn user preferences
+
+⸻
+
+🔄 6. Updated Flow with Reminder
+
+User: "Schedule meeting tomorrow at 5"
+   ↓
+Planner
+   ↓
+Calendar Tool → create event
+   ↓
+Reminder Manager → schedule reminder
+   ↓
+Stored + background job created
+
+
+⸻
+
+
+
